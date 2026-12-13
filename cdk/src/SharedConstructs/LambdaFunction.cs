@@ -36,7 +36,7 @@ public class LambdaFunction : Construct
             {
                 FunctionName = id,
                 Runtime = Runtime.DOTNET_8,
-                MemorySize = props.MemorySize ?? 1024,
+                MemorySize = props.MemorySize ?? 512,
                 LogRetention = RetentionDays.ONE_DAY,
                 Handler = props.Handler,
                 Environment = props.Environment,

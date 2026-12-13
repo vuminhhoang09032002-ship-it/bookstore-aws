@@ -2,7 +2,7 @@
 
 Tài liệu này hướng dẫn cách đưa **Bob's Used Bookstore Serverless** lên tài khoản AWS của bạn: chuẩn bị máy, cấu hình thông tin đăng nhập, deploy bằng CDK, kiểm tra và dọn dẹp.
 
-> **Lưu ý về kiến trúc:** dự án này là **serverless** (Lambda, API Gateway, DynamoDB, Cognito, S3, Step Functions, CloudFront), toàn bộ hạ tầng được tạo bằng **AWS CDK (C#)**. Dự án **không** dùng VPC, ECS/Fargate, ECR, ALB hay RDS MySQL. Vì vậy bạn **không cần** tạo tay các tài nguyên đó; xem thêm mục 9.
+> **Lưu ý về kiến trúc:** dự án này là **serverless** (Lambda, API Gateway, DynamoDB, Cognito, S3, Step Functions), toàn bộ hạ tầng được tạo bằng **AWS CDK (C#)**. Dự án **không** dùng VPC, ECS/Fargate, ECR, ALB hay RDS MySQL. Vì vậy bạn **không cần** tạo tay các tài nguyên đó; xem thêm mục 9.
 
 ---
 
@@ -13,9 +13,21 @@ Có 2 stack CloudFormation, phải deploy theo thứ tự:
 | Thứ tự | Stack | Mã nguồn | Tài nguyên tạo ra |
 |---|---|---|---|
 | 1 | `AuthenticationStack` | [cdk/src/AuthenticationStack](cdk/src/AuthenticationStack/AuthenticationStack.cs) | Cognito User Pool `book-store-users`, app client `api-login`, 2 group `Admin` và `Customer`, 2 tham số SSM: `/bookstore/authentication/user-pool-id` và `/bookstore/authentication/user-pool-client-id` |
-| 2 | `BookInventoryServiceStack` | [cdk/src/BookInventoryApiStack](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs) | DynamoDB `BookInventory` (có GSI1), S3 bucket ảnh bìa gốc, S3 bucket ảnh đã duyệt và CloudFront, các Lambda .NET 8, API Gateway REST (regional), Lambda authorizer, Amazon Verified Permissions (policy store + policy theo role), Step Functions kiểm duyệt ảnh bằng Rekognition, EventBridge rule, SQS DLQ cho mỗi Lambda, log và X-Ray |
+| 2 | `BookInventoryServiceStack` | [cdk/src/BookInventoryApiStack](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs) | DynamoDB `BookInventory` (có GSI1), S3 bucket ảnh bìa gốc `bookinventory-coverpage-images-<account>-<region>`, S3 bucket ảnh đã duyệt `bookinventory-published-image-<account>-<region>`, các Lambda .NET 8 (512 MB), API Gateway REST (regional), Lambda authorizer (kiểm tra token Cognito và group theo bảng quyền), Step Functions kiểm duyệt ảnh bằng Rekognition, EventBridge rule, SQS DLQ cho mỗi Lambda, log và X-Ray |
 
 Stack 2 đọc thông tin Cognito từ SSM Parameter Store do stack 1 ghi, nên **stack 1 phải deploy trước**.
+
+### Khác với bản gốc (để chạy được trên tài khoản AWS mới / Free plan)
+
+| Thay đổi | Lý do | File |
+|---|---|---|
+| Bỏ **Amazon Verified Permissions**. Lambda authorizer tự xác thực chữ ký token Cognito và so `cognito:groups` với bảng quyền `apiAuthConfig` (truyền qua biến môi trường `ROLE_PERMISSIONS`) | Free plan không dùng được Verified Permissions (`needs a subscription for the service`) | [Functions.cs](src/BookInventory/BookInventory.Authorization/Functions.cs), [BookInventoryServiceStack.cs](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs) |
+| Bỏ **CloudFront** cho bucket ảnh đã duyệt | Tài khoản mới phải được AWS Support xác minh mới tạo được CloudFront | [ImageValidationConstruct.cs](cdk/src/BookInventoryApiStack/ImageValidationConstruct.cs) |
+| Lambda mặc định **512 MB** (trước là 1024) | Tài khoản mới bị giới hạn `MemorySize <= 512` | [LambdaFunction.cs](cdk/src/SharedConstructs/LambdaFunction.cs) |
+| Tên bucket dùng tiền tố `bookinventory-` (trước là `bookinventoryservice-`) | Với region dài như `ap-southeast-1`, tên cũ vượt 63 ký tự | [BookInventoryServiceStack.cs](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs), [ImageValidationConstruct.cs](cdk/src/BookInventoryApiStack/ImageValidationConstruct.cs) |
+| Bỏ qua annotation X-Ray khi giá trị `null` | `GET /books` trang đầu (không có cursor) trả về 502 | [StringExtensions.cs](src/BookInventory/BookInventory.Api/Extensions/StringExtensions.cs) |
+
+Khi tài khoản đã lên Paid plan và được xác minh, có thể lấy lại Verified Permissions và CloudFront từ commit gốc.
 
 ---
 
@@ -30,7 +42,7 @@ Cài các công cụ sau:
 | AWS CDK CLI | Deploy | `npm install -g aws-cdk`, rồi `cdk --version` |
 | [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) | Đăng nhập, tạo user Cognito | `aws --version` |
 | Amazon.Lambda.Tools | Đóng gói Lambda .NET | `dotnet tool install -g Amazon.Lambda.Tools` |
-| Docker Desktop (khuyến nghị) | CDK dùng để đóng gói Lambda nếu không đóng gói được trên máy | `docker version` |
+| Docker Desktop (tuỳ chọn) | Chạy integration test (Testcontainers DynamoDB local). CDK cũng dùng Docker để đóng gói Lambda nếu máy chưa có `Amazon.Lambda.Tools` | `docker version` |
 
 Kiến trúc Lambda (x86_64 hoặc arm64) được chọn **theo CPU của máy chạy lệnh deploy** (xem [LambdaFunction.cs](cdk/src/SharedConstructs/LambdaFunction.cs)). Máy Windows thông thường sẽ ra x86_64.
 
@@ -73,7 +85,9 @@ $Env:AWS_PROFILE = "bookstore"
 $Env:AWS_REGION  = "ap-southeast-1"
 ```
 
-> **Chọn region:** region phải có cả **Amazon Verified Permissions** và **Amazon Rekognition**. `us-east-1` và `ap-southeast-1` đều có. Nếu chọn region khác, hãy kiểm tra trước.
+> **Chọn region:** region phải có **Amazon Rekognition** (dùng để kiểm duyệt ảnh). `us-east-1` và `ap-southeast-1` đều có. Nếu chọn region khác, hãy kiểm tra trước.
+>
+> **Quyền của user:** user IAM cần quyền rộng (CloudFormation, IAM, Lambda, S3, ECR, SSM, Cognito, API Gateway, DynamoDB, Step Functions, EventBridge, SQS...). Với tài khoản học tập, gắn `AdministratorAccess` (đăng nhập root → IAM → Users → user → Add permissions). Thiếu quyền thì `cdk bootstrap` báo `not authorized to perform: cloudformation:DescribeStacks`.
 
 **Không** commit access key vào repo, và không đưa vào `cdk.json` hay `appsettings`.
 
@@ -142,7 +156,7 @@ aws cloudformation describe-stacks --stack-name BookInventoryServiceStack `
 | `ClientId` | Đăng nhập (`admin-initiate-auth`) và cấu hình frontend |
 | `BookInventoryService-APIEndpointOutput` | URL gốc của API (`https://xxxx.execute-api.<region>.amazonaws.com/prod/`) |
 
-Tên miền CloudFront để hiển thị ảnh đã duyệt nằm trong **CloudFront → Distributions** (hoặc trong tab *Resources* của stack).
+Ảnh đã duyệt nằm trong bucket `bookinventory-published-image-<account>-<region>` (bucket private, chưa có CloudFront; xem mục 1).
 
 ---
 
@@ -192,19 +206,20 @@ Invoke-RestMethod "$API/books" -Method Post -Headers @{ Authorization = $TOKEN }
   "summary":"test","price":5,"quantity":10 }'
 ```
 
-Upload ảnh `.jpg`/`.png` bằng presigned URL (`PUT`). Step Functions sẽ kiểm duyệt ảnh bằng Rekognition, resize, rồi chuyển sang bucket published; sau đó xem ảnh qua CloudFront.
+Upload ảnh `.jpg`/`.png` bằng presigned URL (`PUT`). Step Functions sẽ kiểm duyệt ảnh bằng Rekognition, resize, rồi chuyển sang bucket published.
 
 ---
 
 ## 8. Chạy local và kết nối tới AWS
 
-- **Unit test** không cần AWS: `dotnet test tests/BookInventory/BookInventory.Service.UnitTests`.
-- **Integration test** ([BookInventory.Repository.IntegrationTests](tests/BookInventory/BookInventory.Repository.IntegrationTests)) gọi DynamoDB thật, nên cần biến `AWS_PROFILE`/`AWS_REGION` như ở mục 3 và một bảng đã deploy (nên dùng môi trường postfix).
+- **Unit test** không cần AWS: `dotnet test BobsBookStore.sln --filter "FullyQualifiedName!~IntegrationTests"` (27 test).
+- **Integration test** ([BookInventory.Repository.IntegrationTests](tests/BookInventory/BookInventory.Repository.IntegrationTests)) dùng Testcontainers để chạy DynamoDB local trong Docker, không gọi AWS. Cần Docker Desktop đang chạy; không có Docker thì 9 test này báo `Docker is either not running or misconfigured`.
+- Nếu đang mở **Lambda Test Tool**, nó khoá các file `.dll` trong `bin/`, làm `dotnet build`/`dotnet test` báo `MSB3027 ... file is locked`. Tắt tool, hoặc chạy test với `--artifacts-path <thư mục khác>`.
 - Lambda đọc cấu hình qua biến môi trường do CDK truyền vào (tên bảng, bucket, user pool...). Khi chạy local bằng Lambda Test Tool, cần đặt các biến đó giống như trong **Lambda → Configuration → Environment variables**.
 
 ### Kết nối frontend
 
-Frontend cần 3 giá trị: **API URL**, **UserPoolId**, **ClientId** (lấy ở mục 6), và tên miền CloudFront để hiển thị ảnh. API đã bật CORS cho mọi origin (`Cors.ALL_ORIGINS`). Khi lên production nên giới hạn lại domain trong [BookInventoryServiceStack.cs](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs).
+Frontend cần 3 giá trị: **API URL**, **UserPoolId**, **ClientId** (lấy ở mục 6). Hiện chưa có CloudFront để hiển thị ảnh (xem mục 1). API đã bật CORS cho mọi origin (`Cors.ALL_ORIGINS`). Khi lên production nên giới hạn lại domain trong [BookInventoryServiceStack.cs](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs).
 
 ---
 
@@ -294,7 +309,7 @@ Danh sách hạ tầng kiểu NeonFoodmap (VPC/NAT, security group, RDS MySQL, E
 - **X-Ray**: đã bật tracing cho cả Lambda và API Gateway.
 - **Metrics**: namespace tuỳ chỉnh `BookInventory` (Lambda Powertools).
 - **DLQ**: mỗi Lambda có một SQS queue `...FunctionDLQ`. Nên tạo alarm khi queue có message.
-- **Budget**: tạo trong **Billing → Budgets** (ví dụ 5–10 USD/tháng) để được cảnh báo. Dùng ít thì chi phí gần như nằm trong Free Tier; tốn tiền nhất là Rekognition và CloudFront khi lưu lượng lớn.
+- **Budget**: tạo trong **Billing → Budgets** (ví dụ 5–10 USD/tháng) để được cảnh báo. Dùng ít thì chi phí gần như nằm trong Free Tier; tốn tiền nhất là Rekognition khi upload nhiều ảnh. Tài khoản Free plan xem credit còn lại bằng `aws freetier get-account-plan-state --region us-east-1`.
 
 ---
 
@@ -320,4 +335,12 @@ cdk destroy AuthenticationStack --force --app "dotnet run --project cdk/src/Auth
 | `Parameter /bookstore/authentication/... not found` | Chưa deploy `AuthenticationStack`, hoặc `STACK_POSTFIX` giữa hai stack không giống nhau |
 | Lỗi đóng gói Lambda / Docker | Cài `Amazon.Lambda.Tools` hoặc mở Docker Desktop |
 | `Bucket already exists` | Tên bucket có kèm account và region; nếu deploy lại sau khi xoá stack mà bucket bị giữ lại (RETAIN), hãy xoá bucket cũ hoặc dùng postfix |
-| API trả về `401`/`403` | Token hết hạn (1 giờ), header có chữ `Bearer`, hoặc user chưa thuộc group đúng role |
+| API trả về `401`/`403` | Token hết hạn (1 giờ), hoặc user chưa thuộc group đúng role (`POST /books` cần `Customer`) |
+| `not authorized to perform: cloudformation:DescribeStacks` khi bootstrap | User IAM thiếu quyền: gắn `AdministratorAccess` (mục 3) |
+| `The AWS Access Key Id needs a subscription for the service (VerifiedPermissions)` | Tài khoản đang ở Free plan. Code hiện tại đã bỏ Verified Permissions (mục 1) |
+| `Your account must be verified before you can add new CloudFront resources` | Tài khoản mới chưa được xác minh. Code hiện tại đã bỏ CloudFront; muốn dùng thì mở case **Account and billing** với AWS Support |
+| `'MemorySize' value failed to satisfy constraint: ... less than or equal to 512` | Hạn mức tài khoản mới. Code hiện tại mặc định 512 MB |
+| `Bucket name should be between 3 and 63 characters long` | Tên bucket quá dài với region dài. Code hiện tại đã rút gọn tiền tố |
+| Stack ở trạng thái `ROLLBACK_COMPLETE` | Lần tạo đầu bị lỗi. Phải xoá stack (`aws cloudformation delete-stack --stack-name <tên>`), và xoá bảng/bucket bị giữ lại (RETAIN), rồi mới deploy lại |
+| `Other CLIs (PID=...) are currently reading from cdk.out` | Lần chạy CDK trước bị ngắt để lại file khoá. Nếu PID đó không còn là tiến trình CDK, xoá `cdk.out/read.<PID>.*.lock` |
+| `GET /books` trả về `502 Internal server error` | Đã sửa: X-Ray không nhận annotation `null` khi không có `cursor` |

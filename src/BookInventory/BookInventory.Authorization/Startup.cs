@@ -1,4 +1,3 @@
-using Amazon.VerifiedPermissions;
 using Amazon.XRay.Recorder.Handlers.AwsSdk;
 using BookInventory.Authorization.Utility;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +18,6 @@ public class Startup
     public void ConfigureServices(IServiceCollection services)
     {
         AWSSDKHandler.RegisterXRayForAllServices();
-        services.AddAWSService<IAmazonVerifiedPermissions>();
         services.AddScoped<ICognitoJwtVerifier, CognitoJwtVerifier>();
     }
 }

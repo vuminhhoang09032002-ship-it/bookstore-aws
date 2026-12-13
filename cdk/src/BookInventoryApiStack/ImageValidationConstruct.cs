@@ -1,5 +1,4 @@
 using Amazon.CDK;
-using Amazon.CDK.AWS.CloudFront;
 using Amazon.CDK.AWS.DynamoDB;
 using Amazon.CDK.AWS.Events;
 using Amazon.CDK.AWS.Events.Targets;
@@ -37,7 +36,7 @@ internal class ImageValidationConstruct : Construct
         // S3 bucket to publish Image
         var bookInventoryPublishBucket = new Bucket(this, $"{props.ServicePrefix.ToLower()}-published-image{props.PostFix}", new BucketProps
         {
-            BucketName = $"{props.ServicePrefix.ToLower()}-published-image-{Stack.Of(this).Account}-{Stack.Of(this).Region}{props.PostFix}",
+            BucketName = $"bookinventory-published-image-{Stack.Of(this).Account}-{Stack.Of(this).Region}{props.PostFix}",
             BlockPublicAccess = BlockPublicAccess.BLOCK_ALL,
             AccessControl = BucketAccessControl.PRIVATE,
             Versioned = true,
@@ -54,34 +53,6 @@ internal class ImageValidationConstruct : Construct
             RemovalPolicy = string.IsNullOrWhiteSpace(props.PostFix) ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY // Destroy in postfix environment
         });
 
-        // CloudFront Distribution to use images in published bucket
-        var oai = new OriginAccessIdentity(this, $"BookInventory-OAI{props.PostFix}");
-        bookInventoryPublishBucket.GrantRead(oai);
-
-        var distribution = new CloudFrontWebDistribution(this, $"BookInventory-Image-Distribution{props.PostFix}",
-            new CloudFrontWebDistributionProps()
-            {
-                OriginConfigs =
-                [
-                    new SourceConfiguration()
-                    {
-                        S3OriginSource = new S3OriginConfig()
-                        {
-                            S3BucketSource = bookInventoryPublishBucket,
-                            OriginAccessIdentity = oai
-                        },
-                        Behaviors =
-                        [
-                            new Behavior
-                            {
-                                IsDefaultBehavior = true,
-                                PathPattern = "/*",
-                                AllowedMethods = CloudFrontAllowedMethods.GET_HEAD
-                            }
-                        ]
-                    }
-                ]
-            });
         #region EventToStepFunction
         // Enable S3 event notifications through Event Bridge
         props.ImageBucket.EnableEventBridgeNotification();

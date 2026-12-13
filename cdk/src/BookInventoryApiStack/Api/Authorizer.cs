@@ -27,7 +27,7 @@ public class Authorizer : Construct
                     { "POWERTOOLS_LOGGER_LOG_EVENT", "true" },
                     { "COGNITO_USER_POOL_ID", props.UserPoolId },
                     { "COGNITO_USER_POOL_CLIENT_ID", props.UserPoolClientId},
-                    { "POLICY_STORE_ID", props.AvpPolicyStoreId }
+                    { "ROLE_PERMISSIONS", props.RolePermissions }
                 }
             }).Function;
     }

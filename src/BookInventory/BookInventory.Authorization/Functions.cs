@@ -3,8 +3,6 @@ using System.Text.Json.Serialization;
 using Amazon.Lambda.Core;
 using Amazon.Lambda.Annotations;
 using Amazon.Lambda.APIGatewayEvents;
-using Amazon.VerifiedPermissions;
-using Amazon.VerifiedPermissions.Model;
 using AWS.Lambda.Powertools.Logging;
 using AWS.Lambda.Powertools.Metrics;
 using AWS.Lambda.Powertools.Tracing;
@@ -16,7 +14,8 @@ using BookInventory.Common;
 namespace BookInventory.Authorization;
 
 /// <summary>
-/// A collection of sample Lambda functions that provide a REST api for doing simple math calculations. 
+/// Lambda authorizer: validates the Cognito access token and checks the user's Cognito groups
+/// against the role permissions configured in CDK (ROLE_PERMISSIONS).
 /// </summary>
 [JsonSerializable(typeof(APIGatewayCustomAuthorizerRequest))]
 [JsonSerializable(typeof(APIGatewayCustomAuthorizerResponse))]
@@ -25,10 +24,10 @@ public class Functions
     private const string COGNITO_USER_POOL_ID = "COGNITO_USER_POOL_ID";
     private const string COGNITO_USER_POOL_CLIENT_ID = "COGNITO_USER_POOL_CLIENT_ID";
     private const string AWS_REGION = "AWS_REGION";
-    private const string POLICY_STORE_ID = "POLICY_STORE_ID";
-    private readonly IAmazonVerifiedPermissions verifiedPermissions;
+    private const string ROLE_PERMISSIONS = "ROLE_PERMISSIONS";
+    private const string GROUPS_CLAIM = "cognito:groups";
     private readonly ICognitoJwtVerifier jwtVerifier;
-    private string? policyStoreId;
+    private readonly Dictionary<string, List<string>> rolePermissions;
 
     /// <summary>
     /// Default constructor.
@@ -36,15 +35,15 @@ public class Functions
     /// <remarks>
     /// The implementation that we
     /// instantiated in <see cref="Startup"/> will be injected here.
-    /// 
-    /// As an alternative, a dependency could be injected into each 
-    /// Lambda function handler via the [FromServices] attribute.
     /// </remarks>
-    public Functions(IAmazonVerifiedPermissions verifiedPermissions, ICognitoJwtVerifier jwtVerifier)
+    public Functions(ICognitoJwtVerifier jwtVerifier)
     {
-        this.verifiedPermissions = verifiedPermissions;
         this.jwtVerifier = jwtVerifier;
-        policyStoreId = Environment.GetEnvironmentVariable(POLICY_STORE_ID);
+        // Map of "<method> <resourcePath>" (lower-case method) to the Cognito groups allowed to call it
+        var json = Environment.GetEnvironmentVariable(ROLE_PERMISSIONS);
+        rolePermissions = string.IsNullOrWhiteSpace(json)
+            ? new Dictionary<string, List<string>>()
+            : JsonSerializer.Deserialize<Dictionary<string, List<string>>>(json) ?? new Dictionary<string, List<string>>();
     }
 
     [LambdaFunction()]
@@ -63,61 +62,26 @@ public class Functions
             return ApiGatewayResponseBuilder.UnauthorizedResponse("Missing Authorization header");
         }
 
-        // Verified Permissions expects the raw JWT, without the "Bearer " scheme
         string token = StripBearerPrefix(authorizationHeader);
-        string cognitoUserName = String.Empty;
         try
         {
-            // Extract userName from the claim (AVP does validate token as well, if explicit token validation is needed use method  this.ValidateAndGetUserName
-            cognitoUserName = jwtVerifier.GetUsernameFromToken(token);
-        }
-        catch (Exception e)
-        {
-            Logger.LogError(e, $"Error occured in Lambda Custom Authorization - Invalid token");
-            return ApiGatewayResponseBuilder.UnauthorizedResponse(e.Message);
-        }
-        try
-        {
-            // AVP - Validate token and policy
-            string appNamespace = "BookInventoryApi";
-            string resourceType = $"{appNamespace}::Application";
-            string resourceId = appNamespace;
-            string actionType = $"{appNamespace}::Action";
+            // Validate signature, issuer, client id and expiry against the Cognito user pool
+            var principal = await jwtVerifier.ValidateTokenAsync(
+                token,
+                Environment.GetEnvironmentVariable(COGNITO_USER_POOL_ID)!,
+                Environment.GetEnvironmentVariable(COGNITO_USER_POOL_CLIENT_ID)!,
+                Environment.GetEnvironmentVariable(AWS_REGION)!);
+
+            var userName = jwtVerifier.GetUsernameFromToken(token);
+            var groups = principal.Claims.Where(c => c.Type == GROUPS_CLAIM).Select(c => c.Value).ToList();
             var actionId = $"{request.RequestContext.HttpMethod.ToLower()} {request.RequestContext.ResourcePath}";
 
-            // Create IsAuthorizedWithToken request
-            var authRequest = new IsAuthorizedWithTokenRequest
-            {
-                PolicyStoreId = policyStoreId,
-                AccessToken = token,
-                Action = new ActionIdentifier
-                {
-                    ActionType = actionType,
-                    ActionId = actionId
-                },
-                Resource = new EntityIdentifier
-                {
-                    EntityType = resourceType,
-                    EntityId = resourceId
-                },
-                Context = new ContextDefinition
-                {
-                    ContextMap = GetContextMap(request)
-                }
-            };
-            Logger.LogInformation($"Authorization Request for action: {actionId}, resource: {resourceId}, policy store: {policyStoreId}, context: {JsonSerializer.Serialize(authRequest.Context)}");
-            
-            // Call Verified Permissions
-            var authResponse = await verifiedPermissions.IsAuthorizedWithTokenAsync(authRequest);
+            var allowed = IsAllowed(rolePermissions, actionId, groups);
+            Logger.LogInformation($"Authorization decision for user {userName}: {(allowed ? "ALLOW" : "DENY")} for action {actionId}, groups: {string.Join(",", groups)}");
 
-            Logger.LogInformation($"Authorization decision for user {cognitoUserName}: {authResponse.Decision} for action {actionId}");
-
-            if (authResponse.Decision == Decision.ALLOW)
-            {
-                return ApiGatewayResponseBuilder.AuthorizedResponse(authResponse.Principal.EntityId, request.MethodArn);
-            }
-
-            return ApiGatewayResponseBuilder.UnauthorizedResponse("User not authorized to access this resource");
+            return allowed
+                ? ApiGatewayResponseBuilder.AuthorizedResponse(userName, request.MethodArn)
+                : ApiGatewayResponseBuilder.UnauthorizedResponse("User not authorized to access this resource");
         }
         catch (Exception e)
         {
@@ -125,7 +89,13 @@ public class Functions
             return ApiGatewayResponseBuilder.UnauthorizedResponse(e.Message);
         }
     }
-    
+
+    internal static bool IsAllowed(Dictionary<string, List<string>> permissions, string actionId, IEnumerable<string> groups)
+    {
+        return permissions.TryGetValue(actionId, out var allowedRoles)
+               && groups.Any(g => allowedRoles.Contains(g, StringComparer.Ordinal));
+    }
+
     internal static string StripBearerPrefix(string authorizationHeader)
     {
         var value = authorizationHeader.Trim();
@@ -133,104 +103,5 @@ public class Functions
         return value.StartsWith(bearerPrefix, StringComparison.OrdinalIgnoreCase)
             ? value[bearerPrefix.Length..].Trim()
             : value;
-    }
-
-    private Dictionary<string, AttributeValue>? GetContextMap(APIGatewayCustomAuthorizerRequest request)
-    {
-        var hasPathParameters = request.PathParameters?.Any() == true;
-        var hasQueryParameters = request.QueryStringParameters?.Any() == true;
-
-        if (!hasPathParameters && !hasQueryParameters)
-        {
-            return null;
-        }
-
-        var contextMap = new Dictionary<string, AttributeValue>();
-
-        if (hasPathParameters)
-        {
-            var pathParamsRecord = new Dictionary<string, AttributeValue>();
-            foreach (var param in request.PathParameters!)
-            {
-                pathParamsRecord[param.Key] = new AttributeValue 
-                { 
-                    String = param.Value 
-                };
-            }
-
-            contextMap["pathParameters"] = new AttributeValue
-            {
-                Record = new Dictionary<string, AttributeValue>
-                {
-                    ["record"] = new AttributeValue { Record = pathParamsRecord }
-                }
-            };
-        }
-
-        if (hasQueryParameters)
-        {
-            var queryParamsRecord = new Dictionary<string, AttributeValue>();
-            foreach (var param in request.QueryStringParameters!)
-            {
-                queryParamsRecord[param.Key] = new AttributeValue 
-                { 
-                    String = param.Value 
-                };
-            }
-
-            contextMap["queryStringParameters"] = new AttributeValue
-            {
-                Record = new Dictionary<string, AttributeValue>
-                {
-                    ["record"] = new AttributeValue { Record = queryParamsRecord }
-                }
-            };
-        }
-
-        return new Dictionary<string, AttributeValue>
-        {
-            ["contextMap"] = new AttributeValue { Record = contextMap }
-        };
-    }
-
-    /// <summary>
-    /// Use this method to validate the token explicitly
-    /// </summary>
-    /// <param name="token">Token to validate</param>
-    /// <returns>Indicator to check if the token is valid and userName if exists for valid token</returns>
-    private async Task<(bool isValidToken, string userName)> ValidateAndGetUserName(string token)
-    {
-        try
-        {
-            string? userPoolId = Environment.GetEnvironmentVariable(COGNITO_USER_POOL_ID);
-            string? clientId = Environment.GetEnvironmentVariable(COGNITO_USER_POOL_CLIENT_ID);
-            string? region = Environment.GetEnvironmentVariable(AWS_REGION);
-
-            var claimPrincipal = await jwtVerifier.ValidateTokenAsync(token, userPoolId, clientId, region);
-
-            // 2. either claimPrincipal is received (not null) or an exception is thrown in case of invalid token
-            if (claimPrincipal is null)
-            {
-                Logger.LogError("Error occured in Lambda Custom Authorization - Invalid token");
-                return (false, string.Empty);
-            }
-
-            var userName = claimPrincipal.Claims.FirstOrDefault(c =>
-                c.Type == "preferred_username" ||
-                c.Type == "email" ||
-                c.Type == "sub")?.Value;
-            if (string.IsNullOrEmpty(userName))
-            {
-                Logger.LogError("Username not found in token claims");
-                return (false, string.Empty);
-            }
-
-            return (true, userName);
-        }
-        catch (Exception ex)
-        {
-            Logger.LogError(ex, "Error validating token");
-            return (false, string.Empty);
-        }
     }
 }

@@ -17,6 +17,6 @@ namespace BookInventoryApiStack
 
         public string Table { get; set; }
 
-        public string AvpPolicyStoreId { get; set; }
+        public string RolePermissions { get; set; }
     }
 }

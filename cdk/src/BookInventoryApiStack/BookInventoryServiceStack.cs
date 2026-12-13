@@ -6,11 +6,8 @@ using Amazon.CDK.AWS.IAM;
 using Amazon.CDK.AWS.Logs;
 using Amazon.CDK.AWS.S3;
 using Amazon.CDK.AWS.SSM;
-using Amazon.CDK.AwsVerifiedpermissions;
 using BookInventoryApiStack.Api;
 using Authorizer = BookInventoryApiStack.Api.Authorizer;
-using CfnPolicy = Amazon.CDK.AwsVerifiedpermissions.CfnPolicy;
-using CfnPolicyProps = Amazon.CDK.AwsVerifiedpermissions.CfnPolicyProps;
 using Construct = Constructs.Construct;
 
 
@@ -34,7 +31,7 @@ public sealed class BookInventoryServiceStack : Stack
             new BucketProps
             {
                 BucketName =
-                    $"{servicePrefix.ToLower()}-coverpage-images-{Stack.Of(this).Account}-{Stack.Of(this).Region}{apiProps.PostFix}",
+                    $"bookinventory-coverpage-images-{Stack.Of(this).Account}-{Stack.Of(this).Region}{apiProps.PostFix}",
                 Versioned = true,
                 RemovalPolicy = string.IsNullOrWhiteSpace(apiProps.PostFix)
                     ? RemovalPolicy.RETAIN
@@ -135,7 +132,7 @@ public sealed class BookInventoryServiceStack : Stack
             $"GeneratePreSignedURLEndpoint{apiProps.PostFix}",
             bookInventoryServiceStackProps);
 
-        // Configure Authorization Policies Amazon Verified Permissions (AVP)
+        // Configure Authorization Policies (enforced by the Lambda authorizer)
         var apiAuthConfig = new List<ApiEndpointConfig>
         {
             new()
@@ -158,162 +155,15 @@ public sealed class BookInventoryServiceStack : Stack
             }
         };
 
-        // Create AVP Policy Store
-        var policyStore = new CfnPolicyStore(this, $"BookStorePolicyStore{apiProps.PostFix}", new CfnPolicyStoreProps
-        {
-            ValidationSettings = new CfnPolicyStore.ValidationSettingsProperty
-            {
-                Mode = "STRICT"
-            },
-            Schema = new CfnPolicyStore.SchemaDefinitionProperty
-            {
-                CedarJson = @"{
-                       ""BookInventoryApi"": {
-                        ""entityTypes"": {
-                            ""User"": {
-                                ""shape"": {
-                                    ""type"": ""Record"",
-                                    ""attributes"": {}
-                                },
-                                ""memberOfTypes"": [
-                                    ""UserGroup""
-                                ]
-                            },
-                            ""UserGroup"": {
-                                ""shape"": {
-                                    ""type"": ""Record"",
-                                    ""attributes"": {}
-                                }
-                            },
-                            ""Application"": {
-                                ""shape"": {
-                                    ""type"": ""Record"",
-                                    ""attributes"": {}
-                                }
-                            }
-                        },
-                        ""actions"": {
-                            ""get /books/{id}/{fileName}"": {
-                                ""appliesTo"": {
-                                    ""context"": {
-                                        ""type"": ""Record"",
-                                        ""attributes"": {}
-                                    },
-                                    ""principalTypes"": [
-                                        ""User""
-                                    ],
-                                    ""resourceTypes"": [
-                                        ""Application""
-                                    ]
-                                }
-                            },
-                            ""post /books"": {
-                                ""appliesTo"": {
-                                    ""context"": {
-                                        ""type"": ""Record"",
-                                        ""attributes"": {}
-                                    },
-                                    ""principalTypes"": [
-                                           ""User""
-                                    ],
-                                    ""resourceTypes"": [
-                                        ""Application""
-                                    ]
-                                }
-                            },                            
-                            ""put /books/{id}"": {
-                                ""appliesTo"": {
-                                    ""context"": {
-                                        ""type"": ""Record"",
-                                        ""attributes"": {}
-                                    },
-                                    ""principalTypes"": [
-                                        ""User""
-                                    ],
-                                    ""resourceTypes"": [
-                                        ""Application""
-                                    ]
-                                }
-                            }                            
-                        }
-                    }
-                }"
-            },
-            Description = "Policy store to define API authorization for Book store"
-        });
-
-        var identitySource = new CfnIdentitySource(this, $"CognitoIdentitySource{apiProps.PostFix}", new CfnIdentitySourceProps
-        {
-            PolicyStoreId = policyStore.Ref,
-            PrincipalEntityType = "BookInventoryApi::User",
-            Configuration = new CfnIdentitySource.IdentitySourceConfigurationProperty
-            {
-                CognitoUserPoolConfiguration = new CfnIdentitySource.CognitoUserPoolConfigurationProperty
-                {
-                    UserPoolArn = userPool.UserPoolArn,
-                    ClientIds = [userPoolClientParameterValue],
-                    GroupConfiguration = new CfnIdentitySource.CognitoGroupConfigurationProperty
-                    {
-                        GroupEntityType = "BookInventoryApi::UserGroup"
-                    }
-                }
-            }
-        });
-
-        // First, group the endpoints by role
-        var policiesByRole = apiAuthConfig
-            .SelectMany(endpoint => endpoint.AllowedRoles.Select(role => new
-            {
-                Role = role,
-                Action = $"{endpoint.Method.ToLower()} {endpoint.Path}"
-            }))
-            .GroupBy(x => x.Role)
-            .ToDictionary(g => g.Key, g => g.Select(x => x.Action).ToList());
-
-        // Then create one policy per role
-        var policyIndex = 0;
-        foreach (var rolePolicy in policiesByRole)
-        {
-            var role = rolePolicy.Key;
-            var actions = rolePolicy.Value;
-            var userGroupId = $"{userPool.UserPoolId}|{role}";
-
-            var actionsString = string.Join(", ", actions.Select(action =>
-                $"BookInventoryApi::Action::\"{action}\""));
-
-            var policyStatement = $@"permit(
-                principal in BookInventoryApi::UserGroup::""{userGroupId}"",
-                action in [{actionsString}],
-                resource 
-            );";
-
-            new CfnPolicy(this, $"BookStorePolicy_{role}_{policyIndex++}{apiProps.PostFix}", new CfnPolicyProps
-            {
-                PolicyStoreId = policyStore.Ref,
-                Definition = new CfnPolicy.PolicyDefinitionProperty
-                {
-                    Static = new CfnPolicy.StaticPolicyDefinitionProperty
-                    {
-                        Description = $"Policy defining permissions for {role} group",
-                        Statement = policyStatement
-                    }
-                }
-            });
-        }
-
-        // Setting Policy Store Id
-        bookInventoryServiceStackProps.AvpPolicyStoreId = policyStore.Ref;
+        // Role permissions passed to the Lambda authorizer: "<method> <path>" -> allowed Cognito groups
+        bookInventoryServiceStackProps.RolePermissions = System.Text.Json.JsonSerializer.Serialize(
+            apiAuthConfig.ToDictionary(
+                endpoint => $"{endpoint.Method.ToLower()} {endpoint.Path}",
+                endpoint => endpoint.AllowedRoles));
 
         // Authorizer for API Gateway
         var authorizer = new Authorizer(this, $"BookInventoryAuthorizer{apiProps.PostFix}",
             bookInventoryServiceStackProps);
-
-        authorizer.Function.AddToRolePolicy(new PolicyStatement(new PolicyStatementProps
-        {
-            Effect = Effect.ALLOW,
-            Actions = ["verifiedpermissions:IsAuthorizedWithToken"],
-            Resources = [policyStore.AttrArn]
-        }));
 
         //Api
         var api = new SharedConstructs.Api(
