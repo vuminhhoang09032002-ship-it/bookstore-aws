@@ -1,8 +1,8 @@
-# Tự build và đưa báo cáo lên GitHub Pages mỗi khi push lên nhánh main
+# Tự build và đưa báo cáo lên GitHub Pages mỗi khi push lên nhánh workshop
 name: Deploy Hugo site to Pages
 on:
   push:
-    branches: [main]
+    branches: [workshop]
   workflow_dispatch:
 permissions:
   contents: read
