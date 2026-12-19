@@ -55,6 +55,18 @@ public class BookInventoryRepository : IBookInventoryRepository
     }
 
     [Tracing]
+    public async Task DeleteAsync(string bookId)
+    {
+        await context.DeleteAsync<Book>(bookId,
+            isPostfix ?
+                new DynamoDBOperationConfig
+                {
+                    OverrideTableName = tableName
+                }
+                : null);
+    }
+
+    [Tracing]
     public async Task<ListResponse> List(int pageSize = 10, string cursor = null)
     {
         // Extract where to start information from the cursor

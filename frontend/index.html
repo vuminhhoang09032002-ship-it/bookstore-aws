@@ -118,8 +118,9 @@
       <form id="upload-form" class="login-row">
         <select id="upload-book" name="book" required aria-label="Chọn sách"></select>
         <input name="file" type="file" accept=".jpg,.jpeg,.png" required>
-        <button type="submit" class="btn-gradient">Tải lên</button>
+        <button type="submit" class="btn-gradient" id="upload-button">Tải lên</button>
       </form>
+      <p id="upload-empty" class="hint hidden"><b>Chưa có sách nào.</b> Thêm sách ở form phía trên trước, rồi chọn sách đó để tải ảnh bìa.</p>
       <p class="hint">Ảnh được kiểm duyệt bằng Rekognition rồi resize về 400x600. Bucket ảnh đã duyệt là private (chưa có CloudFront), nên trang này chưa hiển thị được ảnh.</p>
     </section>
   </main>

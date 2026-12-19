@@ -167,6 +167,33 @@ public class Functions
         return ApiGatewayResponseBuilder.Build(HttpStatusCode.NoContent);
     }
 
+    [LambdaFunction]
+    [RestApi(LambdaHttpMethod.Delete, "/books/{id}")]
+    [Tracing(CaptureMode = TracingCaptureMode.Error)]
+    [Logging(ClearState = true, LogEvent = true)]
+    public async Task<APIGatewayProxyResponse> DeleteBook(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            return ApiGatewayResponseBuilder.Build(HttpStatusCode.BadRequest, "Id cannot be null");
+        }
+        id.AddObservabilityTag("DeleteBook");
+        try
+        {
+            await this.bookInventoryService.DeleteBookAsync(id);
+        }
+        catch (ProductNotFoundException ex)
+        {
+            return ApiGatewayResponseBuilder.Build(HttpStatusCode.NotFound, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, $"Error occured while deleting book {id}");
+            return ApiGatewayResponseBuilder.Build(HttpStatusCode.InternalServerError, "Error occured while deleting book");
+        }
+        return ApiGatewayResponseBuilder.Build(HttpStatusCode.NoContent);
+    }
+
     [LambdaFunction()]
     [RestApi(LambdaHttpMethod.Get, "/books/{id}/{fileName}")]
     [Tracing]

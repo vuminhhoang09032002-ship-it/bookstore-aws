@@ -371,4 +371,48 @@ public class FunctionsTests
         Quantity = 1,
         Summary = "Sample book"
     };
+
+    [Fact]
+    public async Task DeleteBook_WhenBookExists_ShouldRespondNoContent()
+    {
+        string bookId = Guid.NewGuid().ToString();
+
+        var response = await this.sut.DeleteBook(bookId);
+
+        response.StatusCode.Should().Be((int)HttpStatusCode.NoContent);
+        A.CallTo(() => this.bookInventoryService.DeleteBookAsync(bookId)).MustHaveHappenedOnceExactly();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task DeleteBook_WhenIdIsMissing_ShouldRespondBadRequest(string? id)
+    {
+        var response = await this.sut.DeleteBook(id);
+
+        response.StatusCode.Should().Be((int)HttpStatusCode.BadRequest);
+        A.CallTo(() => this.bookInventoryService.DeleteBookAsync(A<string>._)).MustNotHaveHappened();
+    }
+
+    [Fact]
+    public async Task DeleteBook_WhenBookNotFound_ShouldRespondNotFound()
+    {
+        string bookId = Guid.NewGuid().ToString();
+        A.CallTo(() => this.bookInventoryService.DeleteBookAsync(bookId)).Throws(new ProductNotFoundException($"Book not found for id {bookId}", bookId));
+
+        var response = await this.sut.DeleteBook(bookId);
+
+        response.StatusCode.Should().Be((int)HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task DeleteBook_WhenServiceThrows_ShouldRespondInternalServerError()
+    {
+        A.CallTo(() => this.bookInventoryService.DeleteBookAsync(A<string>._)).Throws(new InvalidOperationException("DynamoDB down"));
+
+        var response = await this.sut.DeleteBook("book-1");
+
+        response.StatusCode.Should().Be((int)HttpStatusCode.InternalServerError);
+    }
 }

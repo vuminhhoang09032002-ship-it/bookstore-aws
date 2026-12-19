@@ -10,4 +10,6 @@ public interface IBookInventoryService
     Task<string> AddBookAsync(CreateBookDto dto);
 
     Task UpdateBookAsync(string bookId, UpdateBookDto dto);
+
+    Task DeleteBookAsync(string bookId);
 }

@@ -162,4 +162,28 @@ public class BookInventoryServiceTests
         await Assert.ThrowsAsync<ProductNotFoundException>(async () => await this.sut.UpdateBookAsync(bookId, updateBook));
         A.CallTo(() => this.bookInventoryRepository.SaveAsync(A<Book>._)).MustNotHaveHappened();
     }
+
+    [Fact]
+    public async Task DeleteBook_WhenBookExists_ShouldDeleteIt()
+    {
+        string bookId = Guid.NewGuid().ToString();
+        A.CallTo(() => this.bookInventoryRepository.GetByIdAsync(bookId)).Returns(new Book { BookId = bookId, Name = "History" });
+
+        await this.sut.DeleteBookAsync(bookId);
+
+        A.CallTo(() => this.bookInventoryRepository.DeleteAsync(bookId)).MustHaveHappenedOnceExactly();
+    }
+
+    [Fact]
+    public async Task DeleteBook_WhenBookDoesNotExist_ShouldThrowNotFoundAndDeleteNothing()
+    {
+        // DynamoDB DeleteItem succeeds silently for a missing key; the API must still report 404 for an unknown id
+        string bookId = Guid.NewGuid().ToString();
+        A.CallTo(() => this.bookInventoryRepository.GetByIdAsync(bookId)).Returns((Book?)null);
+
+        var act = () => this.sut.DeleteBookAsync(bookId);
+
+        await act.Should().ThrowAsync<ProductNotFoundException>();
+        A.CallTo(() => this.bookInventoryRepository.DeleteAsync(A<string>._)).MustNotHaveHappened();
+    }
 }

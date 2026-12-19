@@ -142,6 +142,11 @@ public sealed class BookInventoryServiceStack : Stack
             $"UpdateBooksEndpoint{apiProps.PostFix}",
             bookInventoryServiceStackProps);
 
+        var deleteBooksApi = new DeleteBookApi(
+            this,
+            $"DeleteBooksEndpoint{apiProps.PostFix}",
+            bookInventoryServiceStackProps);
+
         var getCoverPageUploadApi = new GetCoverPageUploadApi(
             this,
             $"GeneratePreSignedURLEndpoint{apiProps.PostFix}",
@@ -161,6 +166,12 @@ public sealed class BookInventoryServiceStack : Stack
                 Path = "/books/{id}",
                 Method = "PUT",
                 AllowedRoles = new List<string> { "Customer", "Admin" }
+            },
+            new()
+            {
+                Path = "/books/{id}",
+                Method = "DELETE",
+                AllowedRoles = new List<string> { "Admin" }
             },
             new()
             {
@@ -227,6 +238,10 @@ public sealed class BookInventoryServiceStack : Stack
                 HttpMethod.Put,
                 updateBooksApi.Function) // Update Book, Admin
             .WithEndpoint(
+                "/books/{id}",
+                HttpMethod.Delete,
+                deleteBooksApi.Function) // Delete Book, Admin
+            .WithEndpoint(
                 "/books/{id}/{fileName}",
                 HttpMethod.Get,
                 getCoverPageUploadApi.Function); // Cover page image, Customer
@@ -250,11 +265,12 @@ public sealed class BookInventoryServiceStack : Stack
         bookInventory.GrantReadData(listBooks.Function.Role!);
         bookInventory.GrantWriteData(addBooksApi.Function.Role!);
         bookInventory.GrantReadWriteData(updateBooksApi.Function.Role!);
+        bookInventory.GrantReadWriteData(deleteBooksApi.Function.Role!);
         bookInventory.GrantReadData(getCoverPageUploadApi.Function.Role!);
         bookInventoryBucket.GrantPut(getCoverPageUploadApi.Function.Role!);
 
         // Lambda responses send Access-Control-Allow-Origin from ALLOWED_ORIGIN (see ApiGatewayResponseBuilder)
-        foreach (var function in new[] { getBookApi.Function, addBooksApi.Function, listBooks.Function, updateBooksApi.Function, getCoverPageUploadApi.Function })
+        foreach (var function in new[] { getBookApi.Function, addBooksApi.Function, listBooks.Function, updateBooksApi.Function, deleteBooksApi.Function, getCoverPageUploadApi.Function })
         {
             function.AddEnvironment("ALLOWED_ORIGIN", allowedOrigin);
         }

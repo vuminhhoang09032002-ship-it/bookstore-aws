@@ -32,7 +32,7 @@ aws cognito-idp admin-add-user-to-group --user-pool-id $pool --username ban@exam
 |---|---|
 | (không đăng nhập) | Xem danh sách sách |
 | `Customer` | Thêm, sửa sách, tải ảnh bìa |
-| `Admin` | Sửa sách |
+| `Admin` | Sửa, xóa sách |
 
 ## Giới hạn
 

@@ -94,4 +94,11 @@ public class BookInventoryService : IBookInventoryService
         book.Touch();
         await this.bookInventoryRepository.SaveAsync(book);
     }
+
+    [Tracing]
+    public async Task DeleteBookAsync(string bookId)
+    {
+        _ = await this.bookInventoryRepository.GetByIdAsync(bookId) ?? throw new ProductNotFoundException($"Book not found.", bookId);
+        await this.bookInventoryRepository.DeleteAsync(bookId);
+    }
 }

@@ -97,6 +97,8 @@ function renderList() {
   picker.innerHTML = allBooks.length ? "" : `<option value="">(chưa có sách nào)</option>`;
   allBooks.forEach((b) => picker.add(new Option(b.Name, b.BookId)));
   if (allBooks.some((b) => b.BookId === selected)) picker.value = selected;
+  $("upload-button").disabled = allBooks.length === 0;
+  $("upload-empty").classList.toggle("hidden", allBooks.length > 0);
 }
 
 function renderBook(book) {
@@ -106,8 +108,21 @@ function renderBook(book) {
   const actions = document.createElement("td");
   if (groups.includes("Customer") || groups.includes("Admin")) actions.appendChild(button("Sửa", () => startEdit(book)));
   if (groups.includes("Customer")) actions.appendChild(button("Ảnh bìa", () => startUpload(book)));
+  if (groups.includes("Admin")) actions.appendChild(button("Xóa", () => deleteBook(book)));
   row.appendChild(actions);
   $("books").appendChild(row);
+}
+
+async function deleteBook(book) {
+  if (!confirm(`Xóa sách "${book.Name}"? Không hoàn tác được.`)) return;
+  try {
+    await api(`/books/${book.BookId}`, { method: "DELETE" });
+    if (editingId === book.BookId) resetForm();
+    showMessage(`Đã xóa sách: ${book.Name}`);
+    loadBooks(true);
+  } catch (err) {
+    showMessage(`Xóa lỗi: ${err.message}`, false);
+  }
 }
 
 function button(label, onClick) {
