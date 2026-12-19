@@ -19,7 +19,7 @@
     ]
   },
   "context": {
-    "allowedOrigin": "http://localhost:3000",
+    "allowedOrigin": "https://vuminhhoang09032002-ship-it.github.io",
     "@aws-cdk/aws-apigateway:usagePlanKeyOrderInsensitiveId": true,
     "@aws-cdk/core:stackRelativeExports": true,
     "@aws-cdk/aws-rds:lowercaseDbIdentifier": true,
