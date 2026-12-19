@@ -241,7 +241,7 @@ Nếu muốn CI/CD tự deploy, hãy dùng OIDC thay vì lưu access key trong G
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-      "StringLike":   { "token.actions.githubusercontent.com:sub": "repo:<OWNER>/<REPO>:environment:production" }
+      "StringLike":   { "token.actions.githubusercontent.com:sub": "repo:<OWNER>/<REPO>:environment:Product" }
     }
   }]
 }
@@ -262,7 +262,7 @@ Nếu muốn CI/CD tự deploy, hãy dùng OIDC thay vì lưu access key trong G
 
 ### 9.2 Cấu hình trên GitHub
 
-- **Settings → Environments → `production`**: thêm *Required reviewers*.
+- **Settings → Environments → `Product`**: thêm *Required reviewers*.
 - **Variables** của environment: `AWS_ROLE_ARN`, `AWS_REGION`.
 
 ### 9.3 Workflow mẫu `.github/workflows/deploy.yml`
@@ -278,7 +278,7 @@ permissions:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: production
+    environment: Product
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
