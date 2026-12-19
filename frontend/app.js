@@ -8,6 +8,8 @@ let cursor = null;      // paging cursor returned by GET /books
 let editingId = null;   // book being edited, null when adding
 let uploadBook = null;  // book selected for cover upload
 let pendingUser = null; // user that must set a new password (admin-created accounts)
+let allBooks = [];      // books loaded so far; search and genre filter work on this list
+let genreFilter = "";
 
 function showMessage(text, ok = true) {
   const box = $("message");
@@ -46,11 +48,11 @@ function setSession(s) {
 function login(email, password, newPassword) {
   const user = pendingUser || new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
   const callbacks = {
-    onSuccess: (s) => { pendingUser = null; $("login-form").newPassword.classList.add("hidden"); showMessage("Đăng nhập thành công"); setSession(s); },
+    onSuccess: (s) => { pendingUser = null; $("new-password-field").classList.add("hidden"); showMessage("Đăng nhập thành công"); setSession(s); },
     onFailure: (err) => showMessage(`Đăng nhập lỗi: ${err.message}`, false),
     newPasswordRequired: () => {
       pendingUser = user;
-      $("login-form").newPassword.classList.remove("hidden");
+      $("new-password-field").classList.remove("hidden");
       showMessage("Tài khoản cần đặt mật khẩu mới: nhập vào ô Mật khẩu mới rồi bấm Đăng nhập", false);
     }
   };
@@ -62,17 +64,31 @@ function login(email, password, newPassword) {
 }
 
 async function loadBooks(reset) {
-  if (reset) { cursor = null; $("books").innerHTML = ""; }
+  if (reset) { cursor = null; allBooks = []; }
   try {
     const query = cursor ? `?pageSize=10&cursor=${encodeURIComponent(cursor)}` : "?pageSize=10";
     const result = await api(`/books${query}`);
-    result.Books.forEach(renderBook);
+    allBooks = allBooks.concat(result.Books);
     cursor = result.Cursor;
     $("more").classList.toggle("hidden", result.Books.length < 10);
-    if (reset && result.Books.length === 0) $("books").innerHTML = `<tr><td colspan="8" class="muted">Chưa có sách nào</td></tr>`;
+    renderList();
   } catch (e) {
     showMessage(`Không tải được danh sách: ${e.message}`, false);
   }
+}
+
+function renderList() {
+  const term = $("search").value.trim().toLowerCase();
+  const shown = allBooks.filter((b) =>
+    (!genreFilter || (b.Genre || "").toLowerCase() === genreFilter.toLowerCase()) &&
+    (!term || `${b.Name} ${b.Author}`.toLowerCase().includes(term)));
+  $("books").innerHTML = "";
+  shown.forEach(renderBook);
+  if (shown.length === 0) {
+    const text = allBooks.length === 0 ? "Chưa có sách nào" : "Không có sách phù hợp";
+    $("books").innerHTML = `<tr><td colspan="8" class="muted">${text}</td></tr>`;
+  }
+  $("empty-state").classList.toggle("hidden", allBooks.length > 0);
 }
 
 function renderBook(book) {
@@ -89,6 +105,7 @@ function renderBook(book) {
 function button(label, onClick) {
   const b = document.createElement("button");
   b.textContent = label;
+  b.className = "btn-small";
   b.onclick = onClick;
   return b;
 }
@@ -129,6 +146,24 @@ $("logout").addEventListener("click", () => {
 });
 
 $("more").addEventListener("click", () => loadBooks(false));
+$("search").addEventListener("input", renderList);
+$("filters").addEventListener("click", (e) => {
+  const chip = e.target.closest(".filter");
+  if (!chip) return;
+  document.querySelectorAll("#filters .filter").forEach((f) => f.classList.toggle("active", f === chip));
+  genreFilter = chip.dataset.genre;
+  renderList();
+});
+$("empty-add").addEventListener("click", () => {
+  if (groups.includes("Customer")) {
+    resetForm();
+    $("edit-section").scrollIntoView({ behavior: "smooth" });
+    $("book-form").name.focus();
+  } else {
+    $("login-section").scrollIntoView({ behavior: "smooth" });
+    showMessage(session ? "Chỉ group Customer được thêm sách" : "Đăng nhập với group Customer để thêm sách", false);
+  }
+});
 $("cancel-edit").addEventListener("click", resetForm);
 
 $("book-form").addEventListener("submit", async (e) => {
