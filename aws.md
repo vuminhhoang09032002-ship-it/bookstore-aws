@@ -241,11 +241,13 @@ Nếu muốn CI/CD tự deploy, hãy dùng OIDC thay vì lưu access key trong G
     "Action": "sts:AssumeRoleWithWebIdentity",
     "Condition": {
       "StringEquals": { "token.actions.githubusercontent.com:aud": "sts.amazonaws.com" },
-      "StringLike":   { "token.actions.githubusercontent.com:sub": "repo:<OWNER>/<REPO>:environment:Product" }
+      "StringLike":   { "token.actions.githubusercontent.com:sub": "repo:<OWNER>@<OWNER_ID>/<REPO>@<REPO_ID>:environment:Product" }
     }
   }]
 }
 ```
+
+> GitHub hiện ghi `sub` kèm ID cố định của owner và repo, ví dụ `repo:vuminhhoang09032002-ship-it@367655888/bookstore-aws@1492130230:environment:Product`. Dạng cũ `repo:<OWNER>/<REPO>:...` sẽ bị từ chối (`Not authorized to perform sts:AssumeRoleWithWebIdentity`). Giá trị `sub` thật xem trong CloudTrail, sự kiện `AssumeRoleWithWebIdentity`.
 
 3. Quyền của role: chỉ cho phép assume các role do CDK bootstrap tạo ra. Đây là cách tối thiểu và đủ để `cdk deploy`:
 
