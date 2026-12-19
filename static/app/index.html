@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bob's Used Bookstore</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top">
+        <svg class="brand-logo" viewBox="0 0 48 48" aria-hidden="true">
+          <rect x="7" y="5" width="32" height="38" rx="4" fill="#e8925f"/>
+          <rect x="11" y="9" width="24" height="30" rx="2" fill="#f6d7b0"/>
+          <rect x="15" y="15" width="16" height="3" rx="1.5" fill="#3d6b85"/>
+          <rect x="15" y="21" width="12" height="3" rx="1.5" fill="#3d6b85"/>
+          <rect x="5" y="5" width="6" height="38" rx="2" fill="#3d6b85"/>
+        </svg>
+        <span>Bob's Used Bookstore</span>
+      </a>
+      <nav class="nav">
+        <a href="#top">Trang chủ</a>
+        <a href="#books-section">Danh mục</a>
+        <a href="#footer">Khuyến mãi</a>
+        <a href="#footer">Giới thiệu</a>
+        <a href="#footer">Liên hệ</a>
+      </nav>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id="search" type="search" placeholder="" aria-label="Tìm sách theo tên hoặc tác giả">
+      </label>
+      <div id="user-box">
+        <span id="user-info"></span>
+        <button id="logout" class="btn-outline hidden">Đăng xuất</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="message"></div>
+
+    <section id="login-section" class="card card-login">
+      <h2>Đăng nhập</h2>
+      <form id="login-form" class="login-row">
+        <label class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>
+          <input name="email" type="email" placeholder="Email" required>
+        </label>
+        <label class="field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <input name="password" type="password" placeholder="Mật khẩu" required>
+        </label>
+        <label class="field hidden" id="new-password-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+          <input name="newPassword" type="password" placeholder="Mật khẩu mới">
+        </label>
+        <button type="submit" class="btn-gradient">Đăng nhập</button>
+      </form>
+      <p class="hint">Xem sách không cần đăng nhập. Thêm sách và tải ảnh bìa cần group <span class="chip chip-customer">Customer</span>; sửa sách cần <span class="chip chip-customer">Customer</span> hoặc <span class="chip chip-admin">Admin</span>.</p>
+    </section>
+
+    <section id="books-section" class="card">
+      <div class="card-head">
+        <h2>Danh sách sách</h2>
+        <div class="filters" id="filters">
+          <button class="filter active" data-genre="">Tất cả sách</button>
+          <button class="filter" data-genre="Văn học">Văn học</button>
+          <button class="filter" data-genre="Kinh tế">Kinh tế</button>
+          <button class="filter" data-genre="Kỹ năng">Kỹ năng</button>
+          <button class="filter" data-genre="Ngoại ngữ">Ngoại ngữ</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tên</th><th>Tác giả</th><th>Thể loại</th><th>Tình trạng</th><th>Giá</th><th>SL</th><th>Ảnh bìa</th><th></th></tr></thead>
+          <tbody id="books"></tbody>
+        </table>
+      </div>
+      <div id="empty-state" class="empty hidden">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <path d="M6 14c8-3 17-3 26 3v37c-9-6-18-6-26-3z" fill="#f6d7b0" stroke="#7a4a35" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M58 14c-8-3-17-3-26 3v37c9-6 18-6 26-3z" fill="#fbe6cc" stroke="#7a4a35" stroke-width="2.5" stroke-linejoin="round"/>
+          <path d="M11 22c5-1 11-1 16 2M11 29c5-1 11-1 16 2M37 24c5-3 11-3 16-2M37 31c5-3 11-3 16-2" stroke="#e8925f" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+        </svg>
+        <h3>Chưa có sách nào</h3>
+        <p>Kho sách đang trống. Đăng nhập với group Customer để thêm cuốn sách đầu tiên.</p>
+        <button id="empty-add" class="btn-gradient">+ Thêm sách mới</button>
+      </div>
+      <button id="more" class="btn-outline hidden">Tải thêm</button>
+    </section>
+
+    <section id="edit-section" class="card hidden">
+      <h2 id="form-title">Thêm sách</h2>
+      <form id="book-form" class="grid">
+        <input name="name" placeholder="Tên sách" required>
+        <input name="author" placeholder="Tác giả" required>
+        <input name="publisher" placeholder="Nhà xuất bản" required>
+        <input name="isbn" placeholder="ISBN" required>
+        <input name="genre" placeholder="Thể loại (Văn học, Kinh tế...)" required list="genres">
+        <datalist id="genres"><option>Văn học</option><option>Kinh tế</option><option>Kỹ năng</option><option>Ngoại ngữ</option></datalist>
+        <select name="bookType"><option>Hardcover</option><option>Paperback</option></select>
+        <select name="condition"><option>New</option><option>Like New</option><option>Good</option><option>Acceptable</option></select>
+        <input name="year" type="number" placeholder="Năm xuất bản">
+        <input name="price" type="number" step="0.01" min="0.01" placeholder="Giá" required>
+        <input name="quantity" type="number" min="0" placeholder="Số lượng" required>
+        <textarea name="summary" placeholder="Tóm tắt" required></textarea>
+        <div class="form-actions">
+          <button type="submit" class="btn-gradient">Lưu</button>
+          <button type="button" id="cancel-edit" class="btn-outline">Huỷ sửa</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="upload-section" class="card hidden">
+      <h2>Tải ảnh bìa</h2>
+      <form id="upload-form" class="login-row">
+        <select id="upload-book" name="book" required aria-label="Chọn sách"></select>
+        <input name="file" type="file" accept=".jpg,.jpeg,.png" required>
+        <button type="submit" class="btn-gradient" id="upload-button">Tải lên</button>
+      </form>
+      <p id="upload-empty" class="hint hidden"><b>Chưa có sách nào.</b> Thêm sách ở form phía trên trước, rồi chọn sách đó để tải ảnh bìa.</p>
+      <p class="hint">Ảnh được kiểm duyệt bằng Rekognition rồi resize về 400x600. Bucket ảnh đã duyệt là private (chưa có CloudFront), nên trang này chưa hiển thị được ảnh.</p>
+    </section>
+  </main>
+
+  <footer id="footer" class="footer">
+    <p><b>Bob's Used Bookstore</b> · Cửa hàng sách cũ chạy serverless trên AWS (API Gateway, Lambda, DynamoDB, Cognito, S3, Step Functions).</p>
+    <p>Chưa có chương trình khuyến mãi. Liên hệ: qua repo GitHub của dự án.</p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6.3.12/dist/amazon-cognito-identity.min.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
