@@ -219,7 +219,7 @@ Upload ảnh `.jpg`/`.png` bằng presigned URL (`PUT`). Step Functions sẽ ki�
 
 ### Kết nối frontend
 
-Frontend cần 3 giá trị: **API URL**, **UserPoolId**, **ClientId** (lấy ở mục 6). Hiện chưa có CloudFront để hiển thị ảnh (xem mục 1). API đã bật CORS cho mọi origin (`Cors.ALL_ORIGINS`). Khi lên production nên giới hạn lại domain trong [BookInventoryServiceStack.cs](cdk/src/BookInventoryApiStack/BookInventoryServiceStack.cs).
+Frontend cần 3 giá trị: **API URL**, **UserPoolId**, **ClientId** (lấy ở mục 6). Hiện chưa có CloudFront để hiển thị ảnh (xem mục 1). CORS chỉ cho phép một origin, đặt ở `allowedOrigin` trong [cdk.json](cdk.json) (mặc định `http://localhost:3000`, dùng cho [frontend/](frontend/)). Khi frontend có domain thật, đổi giá trị này rồi deploy lại.
 
 ---
 

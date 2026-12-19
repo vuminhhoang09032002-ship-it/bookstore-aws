@@ -1,5 +1,7 @@
 using Amazon.CDK;
 using Amazon.CDK.AWS.APIGateway;
+using Amazon.CDK.AWS.CloudWatch;
+using Amazon.CDK.AWS.SQS;
 using Amazon.CDK.AWS.Cognito;
 using Amazon.CDK.AWS.DynamoDB;
 using Amazon.CDK.AWS.IAM;
@@ -25,6 +27,8 @@ public sealed class BookInventoryServiceStack : Stack
         props)
     {
         string servicePrefix = "BookInventoryService";
+        // Browser origin allowed to call the API and upload cover images (cdk.json context "allowedOrigin")
+        string allowedOrigin = this.Node.TryGetContext("allowedOrigin") as string ?? "http://localhost:3000";
 
         // S3 bucket
         var bookInventoryBucket = new Bucket(this, $"{servicePrefix.ToLower()}-coverpage-images{apiProps.PostFix}",
@@ -33,6 +37,17 @@ public sealed class BookInventoryServiceStack : Stack
                 BucketName =
                     $"bookinventory-coverpage-images-{Stack.Of(this).Account}-{Stack.Of(this).Region}{apiProps.PostFix}",
                 Versioned = true,
+                // The browser uploads covers straight to S3 with the presigned PUT URL
+                Cors =
+                [
+                    new CorsRule
+                    {
+                        AllowedOrigins = [allowedOrigin],
+                        AllowedMethods = [HttpMethods.PUT],
+                        AllowedHeaders = ["Content-Type"],
+                        MaxAge = 300
+                    }
+                ],
                 RemovalPolicy = string.IsNullOrWhiteSpace(apiProps.PostFix)
                     ? RemovalPolicy.RETAIN
                     : RemovalPolicy.DESTROY // Destroy in postfix environment
@@ -187,7 +202,7 @@ public sealed class BookInventoryServiceStack : Stack
                     // CORS preflight (OPTIONS) for browser clients; Lambda responses add Access-Control-Allow-Origin
                     DefaultCorsPreflightOptions = new CorsOptions
                     {
-                        AllowOrigins = Cors.ALL_ORIGINS,
+                        AllowOrigins = [allowedOrigin],
                         AllowMethods = Cors.ALL_METHODS,
                         AllowHeaders = ["Content-Type", "Authorization"]
                     }
@@ -225,7 +240,7 @@ public sealed class BookInventoryServiceStack : Stack
                 Type = responseType,
                 ResponseHeaders = new Dictionary<string, string>
                 {
-                    { "Access-Control-Allow-Origin", "'*'" }
+                    { "Access-Control-Allow-Origin", $"'{allowedOrigin}'" }
                 }
             });
         }
@@ -237,6 +252,55 @@ public sealed class BookInventoryServiceStack : Stack
         bookInventory.GrantReadWriteData(updateBooksApi.Function.Role!);
         bookInventory.GrantReadData(getCoverPageUploadApi.Function.Role!);
         bookInventoryBucket.GrantPut(getCoverPageUploadApi.Function.Role!);
+
+        // Lambda responses send Access-Control-Allow-Origin from ALLOWED_ORIGIN (see ApiGatewayResponseBuilder)
+        foreach (var function in new[] { getBookApi.Function, addBooksApi.Function, listBooks.Function, updateBooksApi.Function, getCoverPageUploadApi.Function })
+        {
+            function.AddEnvironment("ALLOWED_ORIGIN", allowedOrigin);
+        }
+
+        // Alarms (state only, no notification). 1 + 8 DLQ metrics + 1 = 10 alarm metrics, the CloudWatch free tier.
+        _ = new Alarm(this, $"LambdaErrorsAlarm{apiProps.PostFix}", new AlarmProps
+        {
+            AlarmName = $"BookInventory-LambdaErrors{apiProps.PostFix}",
+            AlarmDescription = "At least one Lambda invocation failed in the account in the last 5 minutes",
+            Metric = new Metric(new MetricProps { Namespace = "AWS/Lambda", MetricName = "Errors", Statistic = "Sum", Period = Duration.Minutes(5) }),
+            Threshold = 1,
+            EvaluationPeriods = 1,
+            ComparisonOperator = ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            TreatMissingData = TreatMissingData.NOT_BREACHING
+        });
+
+        // Every LambdaFunction has an on-failure DLQ; alarm when any of them holds a message
+        var dlqMetrics = this.Node.FindAll().OfType<Queue>()
+            .Select((queue, i) => (Key: $"q{i}", Metric: queue.MetricApproximateNumberOfMessagesVisible(new MetricOptions { Statistic = "Maximum", Period = Duration.Minutes(5) })))
+            .ToDictionary(x => x.Key, x => (IMetric)x.Metric);
+        _ = new Alarm(this, $"DlqMessagesAlarm{apiProps.PostFix}", new AlarmProps
+        {
+            AlarmName = $"BookInventory-DLQMessages{apiProps.PostFix}",
+            AlarmDescription = "A Lambda dead-letter queue has messages (failed async invocations)",
+            Metric = new MathExpression(new MathExpressionProps
+            {
+                Expression = string.Join("+", dlqMetrics.Keys.Select(k => $"FILL({k},0)")),
+                UsingMetrics = dlqMetrics,
+                Period = Duration.Minutes(5)
+            }),
+            Threshold = 1,
+            EvaluationPeriods = 1,
+            ComparisonOperator = ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            TreatMissingData = TreatMissingData.NOT_BREACHING
+        });
+
+        _ = new Alarm(this, $"Api5xxAlarm{apiProps.PostFix}", new AlarmProps
+        {
+            AlarmName = $"BookInventory-Api5xx{apiProps.PostFix}",
+            AlarmDescription = "The API returned 5xx errors in the last 5 minutes",
+            Metric = api.MetricServerError(new MetricOptions { Statistic = "Sum", Period = Duration.Minutes(5) }),
+            Threshold = 1,
+            EvaluationPeriods = 1,
+            ComparisonOperator = ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+            TreatMissingData = TreatMissingData.NOT_BREACHING
+        });
 
         _ = new CfnOutput(
             this,
