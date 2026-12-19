@@ -114,8 +114,9 @@
     </section>
 
     <section id="upload-section" class="card hidden">
-      <h2>Tải ảnh bìa cho: <span id="upload-book-name"></span></h2>
+      <h2>Tải ảnh bìa</h2>
       <form id="upload-form" class="login-row">
+        <select id="upload-book" name="book" required aria-label="Chọn sách"></select>
         <input name="file" type="file" accept=".jpg,.jpeg,.png" required>
         <button type="submit" class="btn-gradient">Tải lên</button>
       </form>

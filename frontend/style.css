@@ -28,11 +28,11 @@ body {
 
 /* Header */
 .topbar { background: #fff; box-shadow: 0 1px 8px rgba(0, 0, 0, 0.06); position: sticky; top: 0; z-index: 10; }
-.topbar-inner { max-width: 1040px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 28px; }
+.topbar-inner { max-width: 1240px; margin: 0 auto; padding: 14px 24px; display: flex; align-items: center; gap: 24px; }
 .brand { display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink); font-size: 22px; font-weight: 700; white-space: nowrap; }
 .brand-logo { width: 40px; height: 40px; }
 .nav { display: flex; gap: 26px; }
-.nav a { color: var(--ink); text-decoration: none; font-size: 15px; }
+.nav a { color: var(--ink); text-decoration: none; font-size: 15px; white-space: nowrap; }
 .nav a:hover { color: var(--orange); }
 .search { margin-left: auto; display: flex; align-items: center; gap: 8px; background: #f6f4f2; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; width: 130px; height: 36px; }
 .search svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2; flex: none; }
@@ -92,7 +92,7 @@ tbody tr:hover td { background: #fffaf6; }
 
 /* Forms */
 form.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-form.grid input, form.grid select, form.grid textarea, #upload-form input {
+form.grid input, form.grid select, form.grid textarea, #upload-form input, #upload-form select {
   font: inherit; padding: 8px 10px; border: 1px solid #ddd6d0; border-radius: 8px; background: #fff;
 }
 form.grid input:focus, form.grid select:focus, form.grid textarea:focus, .field:focus-within { outline: none; border-color: var(--orange); box-shadow: 0 0 0 3px rgba(232, 120, 79, 0.15); }

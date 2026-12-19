@@ -6,7 +6,6 @@ let session = null;     // CognitoUserSession of the signed-in user
 let groups = [];        // Cognito groups from the access token
 let cursor = null;      // paging cursor returned by GET /books
 let editingId = null;   // book being edited, null when adding
-let uploadBook = null;  // book selected for cover upload
 let pendingUser = null; // user that must set a new password (admin-created accounts)
 let allBooks = [];      // books loaded so far; search and genre filter work on this list
 let genreFilter = "";
@@ -37,10 +36,13 @@ function setSession(s) {
   session = s;
   groups = s ? s.getAccessToken().decodePayload()["cognito:groups"] || [] : [];
   const user = userPool.getCurrentUser();
-  $("user-info").textContent = s ? `${user.getUsername()} (${groups.join(", ") || "chưa có group"})` : "";
+  // Username is the Cognito sub (UUID) because email is the sign-in alias; show the email instead
+  const who = s ? s.getIdToken().decodePayload().email || user.getUsername() : "";
+  $("user-info").textContent = s ? `${who} (${groups.join(", ") || "chưa có group"})` : "";
   $("logout").classList.toggle("hidden", !s);
   $("login-section").classList.toggle("hidden", !!s);
   $("edit-section").classList.toggle("hidden", !(groups.includes("Customer") || groups.includes("Admin")));
+  $("upload-section").classList.toggle("hidden", !groups.includes("Customer"));
   resetForm();
   loadBooks(true);
 }
@@ -89,6 +91,12 @@ function renderList() {
     $("books").innerHTML = `<tr><td colspan="8" class="muted">${text}</td></tr>`;
   }
   $("empty-state").classList.toggle("hidden", allBooks.length > 0);
+  // Book picker of the upload section
+  const picker = $("upload-book");
+  const selected = picker.value;
+  picker.innerHTML = allBooks.length ? "" : `<option value="">(chưa có sách nào)</option>`;
+  allBooks.forEach((b) => picker.add(new Option(b.Name, b.BookId)));
+  if (allBooks.some((b) => b.BookId === selected)) picker.value = selected;
 }
 
 function renderBook(book) {
@@ -127,10 +135,8 @@ function resetForm() {
 }
 
 function startUpload(book) {
-  uploadBook = book;
-  $("upload-book-name").textContent = book.Name;
-  $("upload-section").classList.remove("hidden");
-  $("upload-section").scrollIntoView();
+  $("upload-book").value = book.BookId;
+  $("upload-section").scrollIntoView({ behavior: "smooth" });
 }
 
 $("login-form").addEventListener("submit", (e) => {
@@ -141,7 +147,6 @@ $("login-form").addEventListener("submit", (e) => {
 
 $("logout").addEventListener("click", () => {
   userPool.getCurrentUser()?.signOut();
-  $("upload-section").classList.add("hidden");
   setSession(null);
 });
 
@@ -196,7 +201,9 @@ $("upload-form").addEventListener("submit", async (e) => {
   const ext = file.name.toLowerCase().endsWith(".png") ? "png" : "jpg";
   try {
     // 1) API returns a presigned S3 PUT URL; 2) the browser uploads straight to S3 with the same Content-Type
-    const url = await api(`/books/${uploadBook.BookId}/cover.${ext}`);
+    const bookId = $("upload-book").value;
+    if (!bookId) throw new Error("chưa có sách nào, hãy thêm sách trước");
+    const url = await api(`/books/${bookId}/cover.${ext}`);
     const res = await fetch(url, { method: "PUT", headers: { "Content-Type": ext === "png" ? "image/png" : "image/jpeg" }, body: file });
     if (!res.ok) throw new Error(`S3 trả về ${res.status}`);
     showMessage("Đã tải ảnh lên. Ảnh sẽ được kiểm duyệt và resize trong khoảng 1 phút.");
