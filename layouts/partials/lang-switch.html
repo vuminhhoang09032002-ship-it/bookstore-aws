@@ -1,0 +1,11 @@
+{{- $cur := . -}}
+<div id="lang-switch" role="navigation" aria-label="Language">
+  <i class="fas fa-globe" aria-hidden="true"></i>
+  {{- range hugo.Sites }}
+    {{- $lang := .Language.Lang }}
+    {{- $url := .Home.RelPermalink }}
+    {{- if eq $lang $cur.Language.Lang }}{{ $url = $cur.RelPermalink }}{{ end }}
+    {{- range $cur.Translations }}{{ if eq .Language.Lang $lang }}{{ $url = .RelPermalink }}{{ end }}{{ end }}
+  <a href="{{ $url }}" hreflang="{{ $lang }}" title="{{ .Language.Label }}"{{ if eq $lang $cur.Language.Lang }} class="active" aria-current="true"{{ end }}>{{ upper $lang }}</a>
+  {{- end }}
+</div>
