@@ -1,0 +1,5 @@
+{
+  "httpMethod": "GET",
+  "path": "/books/REPLACE_WITH_BOOK_ID",
+  "pathParameters": { "id": "REPLACE_WITH_BOOK_ID" }
+}

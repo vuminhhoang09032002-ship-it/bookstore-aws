@@ -1,0 +1,5 @@
+{
+  "httpMethod": "GET",
+  "path": "/books",
+  "queryStringParameters": { "pageSize": "5", "cursor": "null" }
+}

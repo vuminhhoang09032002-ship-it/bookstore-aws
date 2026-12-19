@@ -1,0 +1,6 @@
+{
+  "httpMethod": "POST",
+  "path": "/books",
+  "headers": { "Content-Type": "application/json" },
+  "body": "{\"name\":\"2020: The Apocalypse\",\"author\":\"Li Juan\",\"bookType\":\"Hardcover\",\"condition\":\"Like New\",\"genre\":\"Mystery\",\"publisher\":\"Astral Publishing\",\"year\":2024,\"isbn\":\"6556784356\",\"summary\":\"test\",\"price\":5,\"quantity\":10}"
+}
